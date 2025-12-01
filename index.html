@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>SAP GTS Infoday 2025 Agenda</title>
+    <style>
+        body { margin:0; padding-top:140px; }
+        table { border-collapse: collapse; margin: 20px auto; width: 90%; }
+        th, td { border: 1px solid #333; padding: 10px; text-align: center; }
+        th { background-color: #f0f0f0; font-weight: bold; }
+        /* 表格头固定（粘性定位） */
+        table tr:first-child th {
+            position: sticky;
+            top: 0; /* 将由脚本动态覆盖，避免被标题遮挡 */
+            z-index: 10;
+            background-color: #f0f0f0; /* 重新声明以覆盖 */
+            box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+        }
+        button { padding: 5px 8px; cursor: pointer; margin: 3px 2px; font-size: 14px; }
+        .timer { color: #2c3e50; font-weight: 900; /* 倒计时加粗 */ font-size: 19.8px; margin-bottom: 5px; }
+        .timer-warning { color: #dc3545; font-weight: 900; /* 提醒文字加粗 */ animation: flash 1s infinite alternate; }
+        @keyframes flash {
+            from { opacity: 1; }
+            to { opacity: 0.6; }
+        }
+        tr td:nth-child(2) { text-align: left; padding-left: 15px; }
+        /* 不同环节颜色区分 */
+        .session-formal { background-color: #e8f4f8; } /* 正式内容：浅蓝色 */
+        .session-break { background-color: #fdf2e9; } /* 茶歇：浅橙色 */
+        .session-lunch { background-color: #f0f8e8; } /* 午餐：浅绿色 */
+        /* 当前进行中环节高亮 */
+        .session-active { background-color: #d1e7dd !important; color: #0f5132 !important; }
+        .session-active .timer { color: #0f5132 !important; }
+        .session-active .timer-warning { color: #dc3545 !important; }
+        /* 时间单元格样式 */
+        .time-cell { vertical-align: middle; font-weight: 900; /* 开始时间加粗 */ }
+        .btn-group { margin-top: 5px; margin-bottom: 8px; }
+        /* 防止按钮换行，增加首列宽度 */
+        td.time-cell { min-width:150px; }
+        .time-cell .btn-group { display:flex; flex-wrap:nowrap; gap:4px; justify-content:center; }
+        .time-cell .btn-group button { flex:0 0 auto; }
+        /* 圆形进度条样式 */
+        .progress-container {
+            position: relative;
+            width: 60px;
+            height: 60px;
+            margin: 0 auto;
+        }
+        .progress-ring {
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        .progress-ring-circle {
+            stroke-dasharray: 157; /* 2πr ≈ 2*3.14*25 = 157 */
+            stroke-dashoffset: 0;
+            transition: stroke-dashoffset 1s linear;
+            stroke-width: 4;
+            fill: none;
+        }
+        .progress-bg {
+            stroke: #e0e0e0;
+        }
+        .progress-fill {
+            stroke: #b5b5b5; /* 初始灰色 */
+            transition: stroke 0.4s ease, stroke-dashoffset 1s linear;
+        }
+        .progress-fill.active {
+            stroke: #28a745; /* 开始后变绿色 */
+        }
+        .progress-warning {
+            stroke: #dc3545; /* 剩余10分钟时变红 */
+        }
+        /* 底部悬浮当前时间 */
+        .current-time-floating {
+            position: fixed; /* 固定在视窗底部 */
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 2.8em;
+            font-weight: 800;
+            font-family: Arial, sans-serif;
+            color: #222;
+            background: rgba(255,255,255,0.85);
+            padding: 10px 24px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+            letter-spacing: 2px;
+            z-index: 999;
+        /* 禁用按钮视觉样式（灰色、不可交互） */
+        button[disabled] {
+            opacity: 0.45;
+            filter: grayscale(80%);
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+            backdrop-filter: blur(4px);
+            opacity: 0.5; /* 50%透明度 */
+            pointer-events: none; /* 不阻挡点击 */
+        }
+        /* 标题与Logo排版 */
+        .title-wrapper {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0px;
+        }
+        .sap-logo {
+            height: 72px;
+            width: auto;
+            object-fit: contain;
+        }
+        .title-fixed-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            display: flex;
+            justify-content: center;
+            background: rgba(255,255,255,0.95);
+            backdrop-filter: blur(6px);
+            padding: 24px 0 18px;
+            z-index: 1000;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            opacity: 1; /* 50%透明度 不完全遮住表头 */
+        }
+    </style>
+</head>
+<body>
+    <div class="title-fixed-container">
+        <div class="title-wrapper">
+            <img src="sap-logo.png" alt="SAP Logo" class="sap-logo" onerror="this.style.display='none'" />
+            <h1 style="font-size:3.5em; font-weight:bold; letter-spacing:2px; color:#FFD700; margin:0;">SAP GTS 2025 Infoday</h1>
+        </div>
+    </div>
+    <div id="schedule-wrapper" style="position:relative; width:85%; margin:20px auto; transform:translateX(0);">
+        <!-- 左侧动态时间指示器 -->
+        <div id="left-time-indicator" style="position:absolute; left:-95px; top:0; width:60px; text-align:right; font-size:0.95em; font-weight:700; color:#222;">
+            <div id="left-time-box" style="display:inline-block; padding:4px 8px; background:rgba(255,255,255,0.5); border-radius:6px; box-shadow:0 2px 4px rgba(0,0,0,0.12); backdrop-filter:blur(3px);">--:--:--</div>
+        </div>
+        <!-- 竖向指示线及圆点（居中对齐） -->
+        <div id="time-guide-line" style="position:absolute; left:-12px; top:0; width:2px; background:rgba(30,144,255,0.9); border-radius:1px; box-shadow:0 0 4px rgba(30,144,255,0.6);"></div>
+        <div id="time-guide-dot" style="position:absolute; left:-18px; top:0; width:14px; height:14px; background:#1E90FF; border-radius:50%; box-shadow:0 0 8px rgba(30,144,255,0.9); transform:translateY(-50%); display:flex; align-items:center; justify-content:center;">
+            <div style="width:6px;height:6px;background:#fff;border-radius:50%;"></div>
+        </div>
+    <table style="margin:0 auto; width:100%;">
+        <tr>
+            <th>时间</th>
+            <th>主题</th>
+            <th>主讲嘉宾</th>
+            <th>倒计时</th>
+        </tr>
+        <tr class="session-formal" data-time="09:00" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                09:00
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>签到</td>
+            <td>—</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="09:30" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                09:30
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>开场致辞</td>
+            <td>SAP GTS</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="09:45" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                09:45
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>E2E流程优化——克朗斯案例分享</td>
+            <td>Krones、cbs、SEEBURGER</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-break" data-time="10:35" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                10:35
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>茶歇｜自由交流</td>
+            <td>—</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="10:50" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                10:50
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>出海合规考量及数字化方案</td>
+            <td>Deloitte</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-lunch" data-time="11:40" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                11:40
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>午餐｜自由交流</td>
+            <td>—</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="13:00" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                13:00
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>近期国际贸易热点变化解读——BIS 50%规则及中国出口管制域外管辖</td>
+            <td>锦天城律师事务所</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="13:50" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                13:50
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>迁移or转型：升级的破局之道</td>
+            <td>EY</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-break" data-time="14:40" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                14:40
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>茶歇｜自由交流</td>
+            <td>—</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="15:00" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                15:00
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>中西融合，深化本地最佳实践</td>
+            <td>Archlynk & SAP DBS</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+        <tr class="session-formal" data-time="15:50" data-interval-id="" data-remaining="" data-total="" data-has-warned="false">
+            <td class="time-cell">
+                15:50
+                <div class="btn-group">
+                    <button onclick="startTimer(this)">开始</button>
+                    <button onclick="pauseTimer(this)" disabled>暂停</button>
+                    <button onclick="resetTimer(this)" disabled>重置</button>
+                </div>
+            </td>
+            <td>GTS产品路线展望</td>
+            <td>SAP GTS</td>
+            <td>
+                <div class="timer"></div>
+                <div class="progress-container">
+                    <svg class="progress-ring" width="60" height="60">
+                        <circle class="progress-ring-circle progress-bg" cx="30" cy="30" r="25"></circle>
+                        <circle class="progress-ring-circle progress-fill" cx="30" cy="30" r="25"></circle>
+                    </svg>
+                </div>
+            </td>
+        </tr>
+    </table>
+    </div>
+
+    <div id="current-time-display" class="current-time-floating"></div>
+
+    <script>
+        // 动态设置表头偏移，避免被顶部标题遮挡
+        function adjustHeaderOffset() {
+            const title = document.querySelector('.title-fixed-container');
+            const headerCells = document.querySelectorAll('table tr:first-child th');
+            if (!title || headerCells.length === 0) return;
+            const h = title.offsetHeight;
+            headerCells.forEach(th => th.style.top = h + 'px');
+        }
+        window.addEventListener('load', adjustHeaderOffset);
+        window.addEventListener('resize', adjustHeaderOffset);
+        function parseTime(timeStr) {
+            const [h, m] = timeStr.split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        // 格式化时间为 MM:SS 格式（补零）
+        function formatTime(seconds) {
+            const min = Math.floor(seconds / 60);
+            const sec = seconds % 60;
+            return `${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
+        }
+
+        // 更新圆形进度条
+        function updateProgressBar(row, remainingSeconds) {
+            const totalSeconds = parseInt(row.dataset.total);
+            const progressFill = row.querySelector('.progress-fill');
+            const circumference = 2 * Math.PI * 25; // 圆的周长（r=25）
+            
+            if (totalSeconds === 0) return;
+            const progress = remainingSeconds / totalSeconds;
+            const dashoffset = circumference * (1 - progress);
+            progressFill.style.strokeDashoffset = dashoffset;
+
+            // 剩余10分钟时进度条变红
+            if (remainingSeconds <= 600) {
+                progressFill.classList.add('progress-warning');
+            } else {
+                progressFill.classList.remove('progress-warning');
+            }
+        }
+
+        // 震动提醒（需要设备支持）
+        function vibrateWarning() {
+            if (navigator.vibrate) {
+                // 震动模式：1秒震动，0.5秒暂停，重复3次
+                navigator.vibrate([1000, 500, 1000, 500, 1000]);
+            }
+        }
+
+        // 移除所有环节的高亮状态
+        function removeAllActiveStates() {
+            document.querySelectorAll('tr[data-time]').forEach(row => {
+                row.classList.remove('session-active');
+            });
+        }
+
+        function startTimer(btn) {
+            const row = btn.closest('tr');
+            const nextRow = row.nextElementSibling;
+            if (!nextRow) {
+                alert('这是最后一项，没有后续时间');
+                return;
+            }
+
+            // 高亮当前进行中的环节
+            removeAllActiveStates();
+            row.classList.add('session-active');
+
+            // 开始前重置其它所有行的倒计时
+            resetOtherTimers(row);
+
+            let remaining = row.dataset.remaining;
+            let total = row.dataset.total;
+            let hasWarned = row.dataset.hasWarned === 'true';
+            
+            // 首次开始时计算总时长和剩余时长
+            if (!remaining || !total) {
+                const currentMin = parseTime(row.dataset.time);
+                const nextMin = parseTime(nextRow.dataset.time);
+                total = (nextMin - currentMin) * 60;
+                remaining = total;
+                row.dataset.total = total;
+                row.dataset.remaining = remaining;
+                row.dataset.hasWarned = 'false';
+                // 多级提醒标记初始化
+                row.dataset.warn10 = 'false';
+                row.dataset.warn5 = 'false';
+                row.dataset.warn2 = 'false';
+                hasWarned = false;
+            }
+
+            const timerEl = row.querySelector('.timer');
+            timerEl.textContent = formatTime(remaining);
+            updateProgressBar(row, remaining);
+
+            // 进度条颜色变绿色
+            const progressFill = row.querySelector('.progress-fill');
+            progressFill.classList.add('active');
+
+            const intervalId = setInterval(() => {
+                remaining--;
+                row.dataset.remaining = remaining;
+                timerEl.textContent = formatTime(remaining);
+                updateProgressBar(row, remaining);
+
+                // 剩余10分钟时触发震动提醒（仅提醒一次）
+                if (remaining === 600 && row.dataset.warn10 !== 'true') {
+                    vibrateWarning();
+                    alert(`${row.querySelector('td:nth-child(2)').textContent} 剩余10分钟`);
+                    timerEl.classList.add('timer-warning');
+                    timerEl.textContent = `${formatTime(remaining)}（剩余10分钟）`;
+                    row.dataset.warn10 = 'true';
+                }
+                if (remaining === 300 && row.dataset.warn5 !== 'true') {
+                    vibrateWarning();
+                    alert(`${row.querySelector('td:nth-child(2)').textContent} 剩余5分钟`);
+                    timerEl.classList.add('timer-warning');
+                    timerEl.textContent = `${formatTime(remaining)}（剩余5分钟）`;
+                    row.dataset.warn5 = 'true';
+                }
+                if (remaining === 120 && row.dataset.warn2 !== 'true') {
+                    vibrateWarning();
+                    alert(`${row.querySelector('td:nth-child(2)').textContent} 剩余2分钟`);
+                    timerEl.classList.add('timer-warning');
+                    timerEl.textContent = `${formatTime(remaining)}（剩余2分钟）`;
+                    row.dataset.warn2 = 'true';
+                }
+
+                if (remaining <= 0) {
+                    clearInterval(intervalId);
+                    timerEl.textContent = '00:00（时间到）';
+                    timerEl.classList.remove('timer-warning');
+                    alert(`${row.querySelector('td:nth-child(2)').textContent} 环节结束`);
+                    // 标记为已结束（用于外部检测）
+                    row.dataset.remaining = '0';
+                    row.dataset.intervalId = '';
+                    setButtonState(row, 'end');
+                    // 环节结束后移除高亮和进度条警告色
+                    row.classList.remove('session-active');
+                    row.querySelector('.progress-fill').classList.remove('progress-warning');
+                    return;
+                }
+            }, 1000);
+
+            row.dataset.intervalId = intervalId;
+            setButtonState(row, 'running');
+        }
+
+        // 定时检查：如果当前时间超过环节结束时间且倒计时为0，则禁用该行按钮
+        function disablePastFinishedRows() {
+            const now = new Date();
+            document.querySelectorAll('tr[data-time]').forEach(row => {
+                const start = row.dataset.time; // e.g. "09:00"
+                if (!start) return;
+                const startMin = parseTime(start);
+                // 计算该环节的结束时间（使用下一行的开始时间）
+                const next = row.nextElementSibling;
+                if (!next) return; // 最后一行跳过
+                const endMin = parseTime(next.dataset.time);
+                // 构建今日结束时间的 Date 对象
+                const today = new Date();
+                today.setHours(Math.floor(endMin / 60), endMin % 60, 0, 0);
+
+                // 如果现在时间 >= 结束时间 且 倒计时已为 0 或为空（已结束），则禁用按钮
+                const remaining = row.dataset.remaining;
+                if (now >= today && (remaining === '0' || remaining === '' || remaining === undefined)) {
+                    const btns = row.querySelectorAll('.btn-group button');
+                    btns.forEach(b => b.disabled = true);
+                }
+            });
+        }
+
+        // 定期运行检查，每 30 秒一次
+        setInterval(disablePastFinishedRows, 30000);
+        // 首次检查
+        setTimeout(disablePastFinishedRows, 1000);
+
+        // 重置除当前行外的所有倒计时状态
+        function resetOtherTimers(currentRow) {
+            document.querySelectorAll('tr[data-time]').forEach(r => {
+                if (r === currentRow) return;
+                // 清除正在运行的 interval
+                if (r.dataset.intervalId) {
+                    clearInterval(r.dataset.intervalId);
+                }
+                // 清理显示
+                const timerEl = r.querySelector('.timer');
+                if (timerEl) {
+                    timerEl.textContent = '';
+                    timerEl.classList.remove('timer-warning');
+                }
+                // 进度条复位
+                const progressFill = r.querySelector('.progress-fill');
+                if (progressFill) {
+                    progressFill.style.strokeDashoffset = 0;
+                    progressFill.classList.remove('progress-warning', 'active');
+                }
+                // 数据属性复位
+                r.dataset.intervalId = '';
+                r.dataset.remaining = '';
+                r.dataset.total = '';
+                r.dataset.hasWarned = 'false';
+                r.dataset.warn10 = 'false';
+                r.dataset.warn5 = 'false';
+                r.dataset.warn2 = 'false';
+                // 移除高亮
+                r.classList.remove('session-active');
+                // 按钮状态复位
+                setButtonState(r, 'initial');
+            });
+        }
+
+        function pauseTimer(btn) {
+            const row = btn.closest('tr');
+            clearInterval(row.dataset.intervalId);
+            // 暂停时移除高亮
+            row.classList.remove('session-active');
+            setButtonState(row, 'paused');
+        }
+
+        function resetTimer(btn) {
+            const row = btn.closest('tr');
+            clearInterval(row.dataset.intervalId);
+            const timerEl = row.querySelector('.timer');
+            timerEl.textContent = '';
+            timerEl.classList.remove('timer-warning');
+            // 重置进度条
+            const progressFill = row.querySelector('.progress-fill');
+            progressFill.style.strokeDashoffset = 0;
+            progressFill.classList.remove('progress-warning');
+            progressFill.classList.remove('active'); // 颜色还原灰色
+            // 重置数据
+            row.dataset.intervalId = '';
+            row.dataset.remaining = '';
+            row.dataset.total = '';
+            row.dataset.hasWarned = 'false';
+            row.dataset.warn10 = 'false';
+            row.dataset.warn5 = 'false';
+            row.dataset.warn2 = 'false';
+            // 重置时移除高亮
+            row.classList.remove('session-active');
+            setButtonState(row, 'initial');
+        }
+
+        function setButtonState(row, state) {
+            const btnGroup = row.querySelector('.btn-group');
+            const startBtn = btnGroup.querySelector('button:nth-child(1)');
+            const pauseBtn = btnGroup.querySelector('button:nth-child(2)');
+            const resetBtn = btnGroup.querySelector('button:nth-child(3)');
+            
+            switch(state) {
+                case 'initial':
+                    startBtn.disabled = false;
+                    pauseBtn.disabled = true;
+                    resetBtn.disabled = true;
+                    break;
+                case 'running':
+                    startBtn.disabled = true;
+                    pauseBtn.disabled = false;
+                    resetBtn.disabled = false;
+                    break;
+                case 'paused':
+                    startBtn.disabled = false;
+                    pauseBtn.disabled = true;
+                    resetBtn.disabled = false;
+                    break;
+                case 'end':
+                    startBtn.disabled = true;
+                    pauseBtn.disabled = true;
+                    resetBtn.disabled = false;
+                    break;
+            }
+        }
+
+        // 显示当前时间（底部悬浮）
+        // 全日期+时间（底部悬浮用）
+        function formatNowFull() {
+            const d = new Date();
+            const y = d.getFullYear();
+            const M = (d.getMonth() + 1).toString().padStart(2, '0');
+            const day = d.getDate().toString().padStart(2, '0');
+            const h = d.getHours().toString().padStart(2, '0');
+            const m = d.getMinutes().toString().padStart(2, '0');
+            const s = d.getSeconds().toString().padStart(2, '0');
+            return `${y}-${M}-${day} ${h}:${m}:${s}`;
+        }
+        // 仅时间（左侧动态指示器用）
+        function formatTimeOnlyNow() {
+            const d = new Date();
+            const h = d.getHours().toString().padStart(2, '0');
+            const m = d.getMinutes().toString().padStart(2, '0');
+            const s = d.getSeconds().toString().padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+        function updateCurrentTimeDisplay() {
+            const el = document.getElementById('current-time-display');
+            if (!el) return;
+            el.textContent = formatNowFull();
+            updateLeftIndicator();
+        }
+
+        // 左侧指示器：根据当前时间在日程中垂直移动
+        function updateLeftIndicator() {
+            const indicator = document.getElementById('left-time-indicator');
+            const timeBox = document.getElementById('left-time-box');
+            const wrapper = document.getElementById('schedule-wrapper');
+            const dot = document.getElementById('time-guide-dot');
+            if (!indicator || !wrapper) return;
+            const now = new Date();
+            const nowMinutes = now.getHours()*60 + now.getMinutes();
+            timeBox.textContent = formatTimeOnlyNow();
+            const rows = Array.from(document.querySelectorAll('tr[data-time]'));
+            if (rows.length === 0) return;
+            const times = rows.map(r => parseTime(r.dataset.time));
+            // 移动边界：仅在 09:00 (540) 到 16:40 (1000) 之间允许垂直移动
+            const boundaryStart = 9*60;      // 540
+            const boundaryEnd = 16*60 + 40;  // 1000
+            let topOffset;
+            if (nowMinutes < boundaryStart) {
+                // 早于允许范围：固定在第一行顶部
+                topOffset = rows[0].offsetTop;
+            } else if (nowMinutes > boundaryEnd) {
+                // 晚于允许范围：固定在最后一行底部
+                const last = rows[rows.length-1];
+                topOffset = last.offsetTop + last.offsetHeight - indicator.offsetHeight - 4;
+            } else {
+                // 在允许范围内：按行区间插值移动
+                if (nowMinutes >= times[times.length-1]) {
+                    const last = rows[rows.length-1];
+                    topOffset = last.offsetTop + last.offsetHeight - indicator.offsetHeight - 4;
+                } else if (nowMinutes <= times[0]) {
+                    topOffset = rows[0].offsetTop;
+                } else {
+                    for (let i=0;i<times.length-1;i++) {
+                        if (nowMinutes >= times[i] && nowMinutes < times[i+1]) {
+                            const rowA = rows[i];
+                            const rowB = rows[i+1];
+                            const span = times[i+1]-times[i];
+                            const progress = (nowMinutes - times[i]) / span;
+                            const startY = rowA.offsetTop;
+                            const endY = rowB.offsetTop;
+                            topOffset = startY + (endY - startY)*progress;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (topOffset !== undefined) {
+                indicator.style.top = topOffset + 'px';
+                if (dot) {
+                    const centerY = topOffset + indicator.offsetHeight / 2;
+                    dot.style.top = centerY + 'px';
+                }
+            }
+            updateGuideLineHeight();
+        }
+
+        // 更新竖线高度与位置
+        function updateGuideLineHeight() {
+            const line = document.getElementById('time-guide-line');
+            const wrapper = document.getElementById('schedule-wrapper');
+            if (!line || !wrapper) return;
+            line.style.height = wrapper.scrollHeight + 'px';
+        }
+
+
+        updateCurrentTimeDisplay();
+        setInterval(updateCurrentTimeDisplay, 1000);
+        // 初始运行一次偏移调整（若图片加载较慢可再延迟重试）
+        setTimeout(adjustHeaderOffset, 500);
+        // 初始化竖线高度
+        setTimeout(updateGuideLineHeight, 600);
+        window.addEventListener('resize', updateGuideLineHeight);
+    </script>
+</body>
+</html>
